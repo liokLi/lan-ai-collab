@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f6f7fb">
+  <title>局域网 AI 协作站</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/runtime.js" defer></script>
+  <script src="/platforms.js" defer></script>
+  <script src="/ai.js" defer></script>
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <div class="workspace">
+    <aside class="sidebar">
+      <a class="brand" href="/"><span class="brand-mark">↗</span><span>协作站<small>LAN AI COLLAB</small></span></a>
+      <button class="secondary compose-button" id="compose">＋ 发起需求</button>
+      <div class="nav-label">工作空间</div>
+      <nav id="navigation">
+        <button class="nav-item active" data-view="ai"><span>✧</span>AI 接入</button>
+        <button class="nav-item" data-view="inbox"><span>▣</span>收到的需求<b id="inbox-count">0</b></button>
+        <button class="nav-item" data-view="sent"><span>↗</span>发出的需求<b id="sent-count">0</b></button>
+        <button class="nav-item" data-view="done"><span>✓</span>已完成</button>
+        <button class="nav-item" data-view="tutorial"><span>?</span>使用教程</button>
+      </nav>
+      <div class="team-heading"><span class="nav-label">团队成员</span><span id="team-count">0</span></div>
+      <div id="members" class="members"></div>
+      <div class="sidebar-bottom">
+        <button class="nav-item" id="connection"><span>⌘</span>连接与 AI 工具</button>
+        <button class="profile" id="profile"><span class="avatar" id="my-avatar">我</span><span><strong id="my-name">设置身份</strong><small id="my-role">加入你的工作空间</small></span><span class="profile-edit">⋯</span></button>
+      </div>
+    </aside>
+    <main class="main">
+      <header class="topbar"><span>工作空间 <span class="breadcrumb">/</span> <strong id="breadcrumb">AI 接入</strong></span><span class="connection-status" id="network-status"><i></i>局域网已连接</span></header>
+      <section class="page-heading"><div><div class="eyebrow">TEAM COLLABORATION</div><h1 id="page-title">连接你的 AI 助手</h1><p id="page-subtitle">直接在 AI 客户端里发需求、查回复，协作站在后台送达。</p></div></section>
+      <section id="ai-panel" class="ai-panel">
+        <div id="desktop-required" class="ai-card" hidden><h2>安装客户端，让 AI 直接收发需求</h2><p class="muted">桌面客户端会自动运行本机工具、发现局域网团队，并提供多个 AI 客户端的 MCP 接入。其他同事也安装客户端即可，无需安装 Node.js 或使用终端。</p><p class="muted">当前打开的是共享服务网页。请运行桌面客户端，在客户端中完成下面的设置。</p></div>
+        <div class="ai-card"><div class="ai-card-heading"><span class="step-number">1</span><div><h2>连接团队，设置你的身份</h2><p id="agent-team-summary" class="muted">正在查找局域网协作站…</p></div><button class="secondary" id="agent-profile">设置身份</button></div><div id="agent-team-setup"><div class="ai-actions"><button class="secondary" id="agent-scan">搜索局域网团队</button><button class="secondary" id="agent-host">创建团队（只需一人）</button></div><div id="agent-services" class="service-list"></div><details><summary>手动连接</summary><form id="agent-connect-form" class="inline-form"><input name="url" placeholder="输入同事发给你的协作站地址" aria-label="协作站地址" required><button class="secondary">连接</button></form></details></div></div>
+        <p id="ai-bound-identity" class="identity-banner" role="status">请先设置个人身份，再接入 AI。</p><div class="client-picker" role="tablist" aria-label="选择 AI 平台">
+          <button id="tab-codex" role="tab" aria-selected="true" aria-controls="client-codex" data-client="codex" class="active">Codex</button>
+          <button id="tab-chatgpt" role="tab" aria-selected="false" aria-controls="client-chatgpt" data-client="chatgpt" tabindex="-1">ChatGPT</button>
+        </div>
+        <div class="ai-clients">
+          <div class="ai-card" id="client-codex" role="group" aria-labelledby="tab-codex">
+            <div class="ai-card-heading"><span class="client-logo">⌘</span><div><h2>Codex 一键接入</h2><p class="muted">自动写入本机配置，完成后重启 Codex。</p></div></div>
+            <p id="codex-status" class="integration-status" role="status" aria-live="polite">尚未配置</p>
+            <div class="ai-actions"><button class="primary" id="install-codex">一键接入 Codex</button><button class="secondary" id="test-local-mcp">测试工具连接</button></div>
+            <p id="codex-result" class="muted small" role="status">接入后，把下方确认身份的案例发给 Codex。</p>
+          </div>
+          <div class="ai-card" id="client-chatgpt" role="tabpanel" aria-labelledby="tab-chatgpt" hidden>
+            <div class="ai-card-heading"><span class="client-logo chatgpt-logo">✳</span><div><h2 id="platform-title">AI 客户端接入</h2><p id="platform-note" class="muted"></p></div></div>
+            <p id="chatgpt-status" class="integration-status" role="status" aria-live="polite">等待本机 MCP 调用</p>
+            <p id="platform-location" class="muted small"></p><div class="setup-doc-actions"><div><button class="primary" id="copy-setup">复制接入文档</button><small id="setup-copy-hint">直接粘贴给 AI，让它帮你配置</small></div><div><button class="download-button" id="download-setup">下载接入文档</button><small>下载文件后，直接发给 AI 帮你配置</small></div></div><p class="muted small">AI 自动写入需要本机配置权限；没有权限时会提供填写步骤。</p><div class="config-toolbar"><span id="config-format">Streamable HTTP</span><span class="muted small">点击代码即可复制</span></div>
+            <pre id="local-config" class="code-block copyable-config" role="button" tabindex="0" aria-label="复制本机 MCP 配置" aria-disabled="true">设置个人身份后显示本机配置。</pre>
+            <div class="ai-actions"><button class="primary" id="copy-local-config">复制配置</button><button class="secondary" id="test-chatgpt-mcp">测试工具连接</button></div>
+            <p id="chatgpt-local-result" class="muted small" role="status">测试通过表示本机服务可用；再让 AI 调用 get_my_profile 确认接入。</p>
+            <p id="platform-validation" class="muted small"></p>
+<details class="cloud-settings"><summary>可选：云端连接（需要 HTTPS）</summary><p id="cloud-status" class="integration-status" role="status" aria-live="polite">尚未连接</p><form id="chatgpt-form"><label>连接方式<select name="mode" id="chatgpt-mode"><option value="fixed">固定地址（长期使用）</option><option value="quick">临时隧道（先测试）</option></select></label><div id="chatgpt-fixed"><label>固定 HTTPS 地址<input name="url" type="url" placeholder="https://collab.example.com"></label><label>Cloudflare 隧道令牌（已有转发可留空）<input name="tunnelToken" type="password" autocomplete="off" placeholder="令牌仅保存在这台电脑上"></label><p class="muted small">固定隧道需将该地址转发到本机 43121 端口。配置一次后自动恢复连接。</p></div><p id="chatgpt-quick-note" class="muted small" hidden>临时隧道用于验证账号接入，关闭或重启后地址可能改变。团队长期使用请选择固定地址。</p><div class="ai-actions"><button type="submit" class="primary">建立 ChatGPT 连接</button><button type="button" class="secondary" id="chatgpt-stop">断开并撤销授权</button></div></form><div id="chatgpt-connect-result" hidden><p class="muted">在 ChatGPT 的自定义 MCP / 连接器入口添加此地址，认证方式选择 OAuth：</p><pre id="chatgpt-url" class="code-block"></pre><p class="muted">授权页需要的本次授权码（10 分钟内有效）：</p><strong id="chatgpt-approval" class="approval-code"></strong><button class="text-button" id="chatgpt-new-code">重新生成</button></div><p class="muted small">需要账号支持自定义 MCP 连接。调用工具时，相关需求内容会发送给你使用的 AI 服务。隧道只开放 MCP 和授权入口。</p></details>          </div>
+        </div>
+        <div class="ai-card"><div class="ai-card-heading"><span class="step-number">3</span><div><h2>让 AI 把原文件发给同事</h2><p class="muted">直接把文件交给能读取本机文件的 AI，再说：“把这个文件原样作为附件发给后端小张。”</p></div><label class="secondary file-button">＋ 给 AI 添加附件<input type="file" id="ai-files" multiple></label></div><p class="muted small">AI 需要可读取的本机文件路径。只有云端聊天附件时，可先保存到本机，或用右侧按钮添加文件后让 AI 转发。</p><div id="ai-ready-files" class="staged-files"></div></div>
+        <div class="ai-card ai-examples"><h2>接好以后，直接这样说</h2><div class="example-target">把下面的话发给 AI 客户端（ChatGPT / Codex）</div><div class="example-row"><p>调用协作站 get_my_profile，告诉我当前名字和职位。</p><button class="secondary" type="button" data-copy-example>复制，发给 AI 客户端</button></div><div class="example-row"><p>看看谁在线，把会员列表增加手机号筛选的需求发给后端小张。</p><button class="secondary" type="button" data-copy-example>复制，发给 AI 客户端</button></div><div class="example-row"><p>查看发给我的需求，读取这条需求的图片和参数附件。</p><button class="secondary" type="button" data-copy-example>复制，发给 AI 客户端</button></div><div class="example-row"><p>回复这条需求：已经部署测试环境，附上修改说明，并标记已完成。</p><button class="secondary" type="button" data-copy-example>复制，发给 AI 客户端</button></div><div class="example-row"><p>把我刚提供的文件原样作为附件发给后端小张，附上说明：请按附件调整接口。</p><button class="secondary" type="button" data-copy-example>复制，发给 AI 客户端</button></div><div class="ai-preferences"><span class="notification-note">通知已默认开启，新需求和回复会在屏幕右上角显示标题。</span><label><input type="checkbox" id="agent-startup">开机自动启动</label><span class="muted small">桌面窗口关闭后仍在托盘运行；从托盘菜单可以退出。</span></div></div>
+      </section>
+      <section id="tutorial-panel" class="tutorial-panel" hidden>
+        <article class="ai-card tutorial-intro"><span class="guide-tag">在 AI 客户端里完成协作</span><h2>这个工具能帮你做什么？</h2><p>局域网 AI 协作站为<strong class="guide-action">你和同事各自使用的 AI 客户端提供协作工具</strong>。接入后，直接在 Codex、ChatGPT 等支持 MCP 的 AI 客户端里说需求，AI 就能帮你查同事、发送需求、读取附件、查看回复和更新处理状态。</p><p><strong class="guide-action">不需要切回协作站填写需求、挑选收件人、点击发送。</strong>例如你对 AI 说“把这个接口修改需求发给后端小张”，AI 通过工具送达；小张也在自己的 AI 客户端里查看、处理并回复，你再让 AI 查询结果。</p><p>协作站负责<strong class="guide-action">后台连接、局域网传递和消息通知</strong>。首次完成团队、身份和 AI 接入设置后，日常协作直接在 AI 客户端里进行。接下来按教程完成接入。</p></article>
+        <article class="ai-card"><h2><span class="step-number">1</span> 两个人先连到同一个团队</h2><ol class="setup-steps"><li><strong>你和同事分别打开软件</strong><p>解压完整目录，双击「局域网 AI 协作站.exe」。不用安装 Node.js，也不用输入命令。</p></li><li><strong class="guide-action">你创建，同事加入</strong><p>你进入「AI 接入」，点击「创建团队（只需一人）」。同事点击「搜索局域网团队」，再点击搜到的团队。</p></li><li><strong>各自设置身份</strong><p>点击「设置身份」，填自己的名字，从列表选择职位，再点「保存」。例如：你叫李1，职位选前端开发。</p></li></ol><p class="guide-success">完成标志：页面显示「团队已连接」，并且能在侧边栏看到同事。</p><p class="guide-warning">搜索不到？确认两台电脑在同一局域网，并允许软件通过 Windows 的专用网络防火墙。在「手动连接」输入创建者页面显示的团队地址，不能填写对方的 127.0.0.1 地址。</p></article>
+        <article class="ai-card"><h2><span class="step-number">2</span> 在自己的电脑上接入 AI</h2><p>在「AI 接入」选择你使用的平台：<strong class="guide-action">Codex、ChatGPT、Cursor、WorkBuddy、TRAE、Qoder、Kiro、CodeBuddy CLI、Zed 或其他 MCP 客户端</strong>，只显示对应的接入方式。</p><ol class="setup-steps"><li><strong>使用 Codex</strong><p>点击「一键接入 Codex」，然后退出并重新打开 Codex，新建对话。每个人都要在自己的电脑操作一次。</p></li><li><strong>使用其他 AI 客户端</strong><p>选择对应平台，点击彩色的「复制接入文档」，直接粘贴给 AI 并说“请按文档帮我配置”；也可「下载接入文档」后把文件发给 AI。文档按所选平台生成。具备本机设置写入权限时，AI 可以协助写入；没有权限时按它给出的步骤填写。ChatGPT 需当前客户端提供本地 MCP 入口，否则使用可选云端连接。</p></li><li><strong>把这句话发给 AI，确认身份</strong><blockquote class="guide-prompt">调用协作站 get_my_profile，告诉我当前名字和职位。</blockquote><p>你设置的是李1，工具就应返回李1。不要只问“我是谁”，旧对话可能仍引用之前的聊天内容。</p></li></ol><p class="guide-success">完成标志：AI 返回你的名字和职位，协作站的本机工具状态变为绿色。</p><p class="guide-warning">「配置已写入」表示保存完成；「测试工具连接」通过表示本机服务可用，两者都不等于 AI 已加载。若提示找不到工具，先确认重启了 AI 客户端，并且开启了协作站工具。</p><p class="muted">ChatGPT 与 Codex 是不同产品。如果 ChatGPT 里只有要求 HTTPS 的云端连接器入口，请使用 Codex 本机连接，或在 ChatGPT 面板展开可选云端连接。</p></article>
+        <article class="ai-card"><h2><span class="step-number">3</span> 在 AI 客户端里直接发需求</h2><p>接通以后，直接把下面这句话发给你的 AI 客户端：</p><blockquote class="guide-prompt">把这个需求发给后端小张：会员列表增加 phone 参数，支持手机号模糊搜索。</blockquote><p class="guide-success">AI 会调用协作工具，查找接收人并发送需求。让它告诉你发送结果即可，不需要再到协作站手动填表和点击发送。</p><p>需要图片或文件时，支持本机文件上传工具的 AI 客户端可按你提供的文件路径上传；也可在协作站「给 AI 添加附件」中选好文件，再让 AI 连同需求一起发出。</p><p class="guide-warning">AI 聊天窗口里的附件不会自动加入协作站。请让 AI 使用可访问的本机文件，或先在协作站添加；每次最多 10 个附件，单个不超过 20 MB。</p></article>
+        <article class="ai-card"><h2><span class="step-number">4</span> 同事也在自己的 AI 客户端里回复</h2><p>同事直接对自己的 AI 说：</p><blockquote class="guide-prompt">查看发给我的需求，读取这条需求的附件。<br>回复这条需求：已部署测试环境，并标记为已完成。</blockquote><p>你再对自己的 AI 说：</p><blockquote class="guide-prompt">看看我发给后端小张的需求，有没有新回复，告诉我处理结果。</blockquote><p class="guide-success">需求、附件、回复和状态由工具同步。双方都通过各自的 AI 客户端完成日常沟通，协作站在后台运行并提示新消息。</p></article>
+        <article class="ai-card"><h2><span class="step-number">5</span> 保持后台运行，等待通知</h2><p>通知已经开启。最小化或关闭主窗口后，软件会留在托盘运行；新需求和回复会在<strong class="guide-action">屏幕右上角用大字显示标题</strong>，点击即可打开。</p><p class="guide-warning">创建团队的电脑需要保持开机、协作站保持运行。只有从托盘选择「退出协作站」才会完全退出；托管者退出后，其他人暂时无法收发。</p><p>教程以后随时可以从侧边栏「使用教程」重新查看。</p></article>
+      </section>
+      <div class="content-panel" hidden>
+        <section class="task-column">
+          <div class="list-controls"><label class="search">⌕ <input id="search" placeholder="搜索标题、内容或同事" aria-label="搜索需求"></label><select id="status-filter" aria-label="筛选状态"><option value="">全部状态</option><option value="pending">待处理</option><option value="working">处理中</option><option value="done">已完成</option></select></div>
+          <div class="list-summary"><span id="list-count">0 条需求</span><span>最近更新 ↓</span></div>
+          <div id="task-list" class="task-list"></div>
+        </section>
+        <section id="detail" class="detail"><div class="empty"><span class="empty-icon">↗</span><h2>把协作留在这里</h2><p>选择一条需求，查看详情和沟通记录。</p></div></section>
+      </div>
+      <footer>连接同事，也连接每一个好想法。<span>局域网 AI 协作站 · v0.2.6</span></footer>
+    </main>
+  </div>
+  <dialog id="identity-dialog"><form id="identity-form"><div class="dialog-header"><div><div class="eyebrow">YOUR PROFILE</div><h2 id="identity-title">先认识一下你</h2></div><button class="icon-button" type="button" data-close="identity-dialog" aria-label="关闭个人身份">×</button></div><p class="muted">填写名字和职位，让同事知道需求来自谁。</p><label>名字<input name="name" maxlength="30" placeholder="例如：小李" required autocomplete="name"></label><label>职位<select name="role" required><option value="">请选择职位</option><option value="前端开发">前端开发</option><option value="后端开发">后端开发</option><option value="产品">产品</option><option value="设计">设计</option></select></label><div class="dialog-actions"><button type="button" class="secondary" id="identity-cancel">取消</button><button class="primary" type="submit">保存</button></div></form></dialog>
+  <dialog id="compose-dialog"><form id="compose-form"><div class="dialog-header"><div><div class="eyebrow">NEW REQUEST</div><h2>发起需求</h2></div><button class="icon-button" type="button" data-close="compose-dialog" aria-label="关闭">×</button></div><label>发送给<select name="recipientId" required><option value="">选择一位同事</option></select></label><label>标题<input name="title" maxlength="120" placeholder="用一句话说清楚这次需要什么" required></label><label>需求内容<textarea name="content" rows="7" maxlength="20000" placeholder="描述问题、期望结果，或直接粘贴接口参数和截图…"></textarea></label><div class="attachment-toolbar"><label class="file-button">＋ 添加图片或附件<input type="file" id="compose-files" multiple></label><span>支持粘贴图片 · 单个文件最大 20 MB</span></div><div id="compose-attachments" class="staged-files"></div><div class="dialog-actions"><button type="button" class="secondary" data-close="compose-dialog">取消</button><button type="submit" class="primary">发送需求 ↗</button></div></form></dialog>
+  <dialog id="connection-dialog" class="wide-dialog"><div class="dialog-header"><div><div class="eyebrow">CONNECTED WORKSPACE</div><h2>连接与 AI 工具</h2></div><button class="icon-button" data-close="connection-dialog" aria-label="关闭">×</button></div><p class="muted">同事连接同一个协作站，即可互相收发需求。</p><h3>当前协作站</h3><div id="server-addresses" class="code-block"></div><h3>发现局域网协作站 <button class="text-button" id="discover">搜索</button></h3><div id="discovered" class="muted">点击搜索，查找同一局域网运行中的服务。</div><form id="connect-form" class="inline-form"><input name="address" placeholder="http://192.168.1.10:4310" aria-label="手动连接地址" required><button class="secondary">连接</button></form><h3>AI 工具接入（MCP）</h3><p class="muted">在支持本地 MCP 的客户端中添加下方配置，将路径改为本机项目目录。密钥代表你的身份，请只保存在自己的电脑上。</p><button class="secondary" id="show-config">显示我的 MCP 配置</button><pre id="mcp-config" class="code-block" hidden></pre><p class="muted small">普通 ChatGPT 桌面版是否支持此接入方式，取决于账号和客户端能力。此配置用于支持 stdio MCP 的客户端。</p></dialog>
+  <dialog id="image-dialog" class="image-dialog"><button class="icon-button" data-close="image-dialog" aria-label="关闭">×</button><img id="preview-image" alt="图片预览"></dialog>
+  <dialog id="welcome-dialog" class="welcome-dialog" aria-labelledby="welcome-title"><div class="dialog-header"><div><div class="eyebrow">WELCOME TO LAN AI COLLAB</div><h2 id="welcome-title">欢迎使用局域网 AI 协作站</h2></div></div><p class="muted" id="welcome-hint" role="status">先了解工具用途，再按教程完成接入。阅读后点击「开始使用」。</p><div id="welcome-content" class="welcome-content" tabindex="0" aria-label="首次使用教程"></div><div class="dialog-actions welcome-actions"><button class="primary" type="button" id="welcome-start">开始使用</button></div></dialog>
+  <div id="toast" role="status" aria-live="polite"></div>
+</body>
+</html>

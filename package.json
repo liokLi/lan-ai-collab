@@ -1,0 +1,42 @@
+{
+  "name": "lan-ai-collab",
+  "version": "0.2.6",
+  "private": true,
+  "author": "liokLi",
+  "license": "MIT",
+  "type": "module",
+  "main": "desktop/main.cjs",
+  "packageManager": "pnpm@11.25.0",
+  "description": "局域网 AI 协作站：需求收发、图片附件和 MCP 工具",
+  "engines": { "node": ">=22.13.0" },
+  "scripts": {
+    "start": "node server/index.js",
+    "desktop": "electron desktop/main.cjs",
+    "agent": "node agent/index.js",
+    "mcp": "node mcp/server.js",
+    "test": "node --test test/*.test.js",
+    "test:ui": "node test/ui-smoke.js",
+    "check": "node --check server/index.js && node --check server/app.js && node --check server/discovery.js && node --check public/app.js && node --check public/ai.js && node --check agent/index.js && node --check agent/app.js && node --check agent/codex.js && node --check agent/oauth.js && node --check agent/tunnel.js && node --check agent/state.js && node --check mcp/server.js && node --check desktop/main.cjs && node --check desktop/notifications.cjs && node --check desktop/notification.js && node --check desktop/notification-preload.cjs",
+    "pack:win": "electron-builder --win portable"
+  },
+  "dependencies": {
+    "smol-toml": "1.9.1",
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "express": "5.3.0",
+    "multer": "2.5.0",
+    "zod": "3.25.76"
+  },
+  "devDependencies": {
+    "electron": "39.8.10",
+    "electron-builder": "26.18.0",
+    "@playwright/test": "1.65.1"
+  },
+  "build": {
+    "npmRebuild": false,
+    "appId": "io.github.liokli.lanaicollab",
+    "productName": "局域网 AI 协作站",
+    "directories": { "output": "release" },
+    "files": ["desktop/**", "agent/**", "mcp/**", "server/**", "public/**", "package.json"],
+    "win": { "target": "portable", "icon": "desktop/icon.ico" }
+  }
+}

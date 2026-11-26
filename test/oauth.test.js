@@ -1,0 +1,72 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { once } from 'node:events';
+import { createHash, randomBytes } from 'node:crypto';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { createApp } from '../server/app.js';
+import { AgentState } from '../agent/state.js';
+import { createGateway } from '../agent/oauth.js';
+
+test('ChatGPT OAuth：授权码确认、PKCE、真实 HTTP MCP、刷新、撤销与隔离本机接口', async t => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'collab-oauth-'));
+  const { app } = createApp({ dataDir: path.join(directory, 'hub') });
+  const hub = app.listen(0, '127.0.0.1'); await once(hub, 'listening');
+  const hubUrl = 'http://127.0.0.1:' + hub.address().port;
+  const info = await (await fetch(hubUrl + '/api/info')).json();
+  const profile = await (await fetch(hubUrl + '/api/register', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: '小李', role: '前端开发' }) })).json();
+  const state = new AgentState(path.join(directory, 'agent'));
+  state.data.hub = { url: hubUrl, instanceId: info.instanceId }; state.data.profiles[info.instanceId] = profile; state.save();
+  const gateway = createGateway({ state, allowedUploadDir: path.join(directory, 'outbox'), downloadDir: path.join(directory, 'downloads') });
+  const server = gateway.app.listen(0, '127.0.0.1'); await once(server, 'listening');
+  const base = 'http://127.0.0.1:' + server.address().port; gateway.setIssuer(base);
+  t.after(async () => {
+    for (const item of [server, hub]) { item.closeAllConnections(); await new Promise(resolve => item.close(resolve)); }
+    fs.rmSync(directory, { recursive: true, force: true });
+  });
+  const post = (route, body, headers = {}) => fetch(base + route, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body), redirect: 'manual' });
+  assert.equal((await fetch(base + '/api/local/context')).status, 404);
+  assert.equal((await fetch(base + '/mcp')).status, 401);
+  assert.equal((await fetch(base + '/.well-known/oauth-protected-resource')).status, 200);
+  assert.equal((await post('/register', { redirect_uris: ['https://evil.example/callback'] })).status, 400);
+  const redirectUri = 'http://127.0.0.1:9999/callback';
+  const registered = await (await post('/register', { redirect_uris: [redirectUri], token_endpoint_auth_method: 'none', client_name: 'ChatGPT integration test' })).json();
+  const verifier = randomBytes(32).toString('base64url');
+  const challenge = createHash('sha256').update(verifier).digest('base64url');
+  const approval = gateway.approval();
+  const query = new URLSearchParams({ client_id: registered.client_id, redirect_uri: redirectUri, response_type: 'code', code_challenge_method: 'S256', code_challenge: challenge, state: 'test-state', resource: base + '/mcp' });
+  const authorization = await fetch(base + '/authorize?' + query);
+  const html = await authorization.text();
+  assert.equal(html.includes(approval.code), false);
+  const requestId = html.match(/name="request_id" value="([^"]+)"/)[1];
+  const cookie = authorization.headers.get('set-cookie').split(';')[0];
+  assert.equal((await post('/authorize', { request_id: requestId, approval_code: approval.code })).status, 400);
+  const authorized = await post('/authorize', { request_id: requestId, approval_code: approval.code }, { Cookie: cookie });
+  assert.equal(authorized.status, 303);
+  const callback = new URL(authorized.headers.get('location'));
+  assert.equal(callback.searchParams.get('state'), 'test-state');
+  const exchange = { grant_type: 'authorization_code', client_id: registered.client_id, redirect_uri: redirectUri, code: callback.searchParams.get('code'), code_verifier: verifier, resource: base + '/mcp' };
+  assert.equal((await post('/token', { ...exchange, code_verifier: 'x'.repeat(43) })).status, 400);
+  const tokenResponse = await post('/token', exchange); assert.equal(tokenResponse.status, 200);
+  const tokens = await tokenResponse.json();
+  assert.equal((await post('/token', exchange)).status, 400);
+  assert.equal(JSON.stringify(state.data.oauth).includes(tokens.access_token), false);
+  const client = new Client({ name: 'chatgpt-test', version: '1.0.0' });
+  try {
+    await client.connect(new StreamableHTTPClientTransport(new URL(base + '/mcp'), { requestInit: { headers: { Authorization: 'Bearer ' + tokens.access_token } } }));
+    assert.equal((await client.listTools()).tools.length, 12);
+    const me = await client.callTool({ name: 'get_my_profile', arguments: {} });
+    assert.equal(JSON.parse(me.content[0].text).name, '小李');
+    const denied = await client.callTool({ name: 'upload_attachments', arguments: { paths: [state.file] } });
+    assert.equal(denied.isError, true);
+  } finally { await client.close(); }
+  const refreshed = await (await post('/token', { grant_type: 'refresh_token', client_id: registered.client_id, refresh_token: tokens.refresh_token })).json();
+  assert.notEqual(refreshed.access_token, tokens.access_token);
+  assert.equal((await fetch(base + '/mcp', { headers: { Authorization: 'Bearer ' + tokens.access_token } })).status, 401);
+  assert.equal((await post('/token', { grant_type: 'refresh_token', client_id: registered.client_id, refresh_token: tokens.refresh_token })).status, 400);
+  await post('/revoke', { client_id: registered.client_id, token: refreshed.access_token });
+  assert.equal((await fetch(base + '/mcp', { headers: { Authorization: 'Bearer ' + refreshed.access_token } })).status, 401);
+});
