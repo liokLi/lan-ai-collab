@@ -1,0 +1,7 @@
+/* Web Awesome 本地样式入口：只加载层定义、工具类与主题变量。
+   刻意跳过官方 webawesome.css 里的 native.css —— 它会给所有原生 <button>
+   加上 inline-flex / 居中 / 固定高度 / nowrap，污染项目的卡片与导航布局。
+   wa-dialog、wa-tag 等组件自带 shadow DOM 样式，不依赖 native.css。 */
+@import url('/vendor/webawesome/styles/layers.css');
+@import url('/vendor/webawesome/styles/utilities.css');
+@import url('/vendor/webawesome/styles/themes/default.css');

@@ -1,6 +1,7 @@
 const ai$ = selector => document.querySelector(selector);
 let agentContext;
 let agentUiBusy = false;
+let teamSetupForced = false;
 let localMcpConfig;
 function setIntegrationStatus(client, text, kind) {
   const status = ai$('#' + client + '-status');
@@ -45,23 +46,24 @@ for (const [index, tab] of aiClientTabs.entries()) {
 }
 selectAiClient(localStorage.getItem('collab-ai-client'));
 
-const tutorialVersion = '2';
+const tutorialVersion = '3';
 async function showWelcomeTutorial() {
   if (!window.COLLAB_LOCAL || localStorage.getItem('collab-tutorial-version') === tutorialVersion) return;
   const dialog = ai$('#welcome-dialog');
   const content = ai$('#welcome-content');
   content.replaceChildren(...[...ai$('#tutorial-panel').children].map(section => section.cloneNode(true)));
-  function preventClose(event) { event.preventDefault(); }
-  dialog.addEventListener('cancel', preventClose);
+  function preventClose(event) { if (!dialog.dataset.done) event.preventDefault(); }
+  dialog.addEventListener('wa-hide', preventClose);
   await new Promise(resolve => {
     ai$('#welcome-start').onclick = () => {
       localStorage.setItem('collab-tutorial-version', tutorialVersion);
-      dialog.removeEventListener('cancel', preventClose);
+      dialog.dataset.done = 'yes';
+      dialog.removeEventListener('wa-hide', preventClose);
       ai$('#welcome-start').onclick = null;
-      dialog.close();
+      dialog.open = false;
       resolve();
     };
-    dialog.showModal();
+    dialog.open = true;
     content.scrollTop = 0;
     content.focus();
   });
@@ -69,16 +71,26 @@ async function showWelcomeTutorial() {
 
 function updateAgentUi(context) {
   agentContext = context;
-  ai$('#ai-bound-identity').textContent = context.user ? 'AI 工具绑定身份：' + context.user.name + ' · ' + context.user.role : '请先设置个人身份，再接入 AI。';
-  ai$('#agent-team-summary').textContent = context.hub
-    ? (context.user ? context.user.name + ' · ' + context.user.role + ' ｜ ' : '') + (context.online ? '团队已连接' : '团队暂时离线，正在自动重连') + ' · ' + context.hub.url
-    : '未发现已连接的团队，可以搜索同事的协作站或创建一个团队。';
+  const teamReady = Boolean(context.hub && context.online);
+  const connected = Boolean(context.online && context.user);
+  ai$('#ai-bound-identity').textContent = context.user ? '当前身份：' + context.user.name + ' · ' + context.user.role + '（AI 工具也用这个身份）' : '请先设置个人身份，再接入 AI。';
+  ai$('#agent-team-title').textContent = teamReady ? '团队与身份' : '连接团队，设置你的身份';
+  ai$('#agent-team-summary').textContent = teamReady
+    ? (context.user ? '已完成，同事能在团队里看到你。' : '团队已加入，请先设置你的身份。')
+    : context.hub ? '团队暂时离线，正在自动重连…' : '未发现已连接的团队，可以搜索同事的协作站或创建一个团队。';
+  const banner = ai$('#connection-banner');
+  banner.className = 'connection-banner' + (teamReady ? ' success' : '');
+  banner.innerHTML = teamReady
+    ? '<strong>连接成功</strong><span class="banner-meta">' + (context.user ? '你是 ' + escapeHtml(context.user.name) + '（' + escapeHtml(context.user.role) + '） · ' : '请先设置你的身份 · ') + '团队地址 ' + escapeHtml(context.hub.url) + '</span>'
+    : '<strong>尚未连接团队</strong><span class="banner-meta">先创建团队或搜索同事的团队，连接后即可收发需求。</span>';
+  ai$('#agent-team-setup').hidden = teamReady && !teamSetupForced;
+  ai$('#agent-change-team').hidden = !teamReady || teamSetupForced;
   ai$('#agent-profile').textContent = context.user ? '修改身份' : '设置身份';
   ai$('#agent-profile').disabled = !context.hub;
-  ai$('#agent-team-summary').classList.toggle('connected', Boolean(context.online && context.user));
+  ai$('#agent-team-summary').classList.toggle('connected', connected);
   const codexConnected = Boolean(context.ai.lastActivity && context.online && context.user);
-  setIntegrationStatus('codex', codexConnected ? '本机工具已连接 · 已收到 AI 调用' : context.ai.installed ? '配置已写入 · 请重启 AI 并确认名字' : '尚未配置 · 完成身份设置后即可接入', codexConnected ? 'connected' : context.ai.installed ? 'waiting' : '');
-  setIntegrationStatus('chatgpt', codexConnected ? '本机 MCP 已收到调用' : context.user ? '等待 AI 调用本机 MCP' : '请先设置个人身份', codexConnected ? 'connected' : context.user ? 'waiting' : '');
+  setIntegrationStatus('codex', codexConnected ? '已收到 AI 调用 · 接通成功' : context.ai.installed ? '配置已写入 · 重启 AI 后生效' : '尚未配置 · 按下方步骤接入', codexConnected ? 'connected' : context.ai.installed ? 'waiting' : '');
+  setIntegrationStatus('chatgpt', codexConnected ? '本机 MCP 已收到调用 · 接通成功' : context.user ? '等待 AI 调用 · 配置后重启客户端' : '请先设置个人身份', codexConnected ? 'connected' : context.user ? 'waiting' : '');
   const chatgptConnected = context.chatgpt.status === 'ready' && context.chatgpt.lastActivity && context.online && context.user;
   const chatgptLabels = { ready: chatgptConnected ? '工具已连接 · ChatGPT' : 'HTTPS 入口已就绪 · 等待 ChatGPT 授权并调用', connecting: '正在建立连接', error: context.chatgpt.error, off: '尚未连接' };
   setIntegrationStatus('cloud', chatgptLabels[context.chatgpt.status], chatgptConnected ? 'connected' : context.chatgpt.status === 'error' ? 'error' : ['ready', 'connecting'].includes(context.chatgpt.status) ? 'waiting' : '');
@@ -105,6 +117,7 @@ async function loadReadyAttachments() {
 async function agentBootstrap() {
   if (!window.COLLAB_LOCAL) {
     ai$('#desktop-required').hidden = false;
+    ai$('#connection-banner').hidden = true;
     for (const card of document.querySelectorAll('#ai-panel .ai-card')) if (card.id !== 'desktop-required') card.hidden = true;
     return null;
   }
@@ -121,6 +134,7 @@ async function useHub(callback) {
   agentUiBusy = true;
   try {
     const context = await callback();
+    teamSetupForced = false;
     updateAgentUi(context);
     state.token = context.user ? 'local-session' : null;
     state.me = context.user; state.tasks = []; state.users = []; state.selected = null; state.rendered = '';
@@ -128,8 +142,14 @@ async function useHub(callback) {
     if (!context.user) showIdentity();
   } finally { agentUiBusy = false; }
   await refresh();
+  toast('连接成功，接下来可以接入 AI，或直接在这个窗口收发需求');
   await loadReadyAttachments();
 }
+ai$('#agent-change-team').onclick = () => {
+  teamSetupForced = true;
+  ai$('#agent-team-setup').hidden = false;
+  ai$('#agent-change-team').hidden = true;
+};
 ai$('#agent-scan').onclick = event => withButton(event.target, scanServices);
 ai$('#agent-host').onclick = event => withButton(event.target, () => useHub(() => api('/local/host', { method: 'POST' })));
 ai$('#agent-profile').onclick = () => { if (agentContext?.hub) showIdentity(); };
@@ -172,7 +192,7 @@ function setupDocument() {
     '有权限时按当前客户端的真实配置格式合并设置，保留其他 MCP 服务和用户设置，修改前备份；不要覆盖整个配置文件。',
     '没有写入权限或无法确认格式时，不要声称已完成配置，请给出手动填写步骤。下载或上传本文本身不会安装工具。', '',
     '## 连接信息', '',
-    '用途：让用户直接在 AI 客户端中通过 MCP 工具向局域网同事发送需求、读取附件、查询回复和更新状态。日常操作由 AI 调用工具完成，无需用户切回协作站手动填表发送；协作站负责后台连接、消息传递和通知。',
+    '用途：让用户直接在 AI 客户端中通过 MCP 工具向局域网同事发送需求、读取附件、查询回复和更新状态。配好之后日常无需回到协作站手动填表发送；没接 AI 时也可以直接在协作站窗口里收发。协作站负责后台连接、消息传递和通知。',
     '工具名称：lan_ai_collab', '传输方式：Streamable HTTP',
     'URL：' + config.url, '认证头名称：Authorization',
     '认证头值：' + config.httpHeaders.Authorization, '',
@@ -261,7 +281,7 @@ ai$('#agent-startup').onchange = event => withButton(event.target, async () => {
   finally { await agentContextRefresh(); }
 });
 document.addEventListener('paste', event => {
-  if (!window.COLLAB_LOCAL || state.view !== 'ai' || !agentContext?.user || document.querySelector('dialog[open]')) return;
+  if (!window.COLLAB_LOCAL || state.view !== 'ai' || !agentContext?.user || document.querySelector('dialog[open],wa-dialog[open]')) return;
   const files = [...(event.clipboardData?.files || [])].filter(file => file.type.startsWith('image/'));
   if (files.length) { event.preventDefault(); addAiAttachments(files).catch(error => toast(error.message)); }
 });

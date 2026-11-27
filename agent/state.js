@@ -13,6 +13,7 @@ export class AgentState {
     this.data.preferences.notifications = true;
     this.data.oauth ||= { clients: [], codes: [], tokens: [] };
     this.data.chatgpt ||= { mode: null, url: null, tunnelToken: null };
+    this.data.taskMeta ||= {};
     this.save();
   }
 

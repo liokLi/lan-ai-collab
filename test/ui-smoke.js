@@ -31,19 +31,26 @@ try {
   const frontend = await frontendContext.newPage();
   const backend = await backendContext.newPage();
   const errors = [];
+  const dialogOpen = (page, id) => page.evaluate(id => !!document.querySelector('#' + id)?.open, id);
+  async function waitDialog(page, id, expected) {
+    await page.waitForFunction(([id, expected]) => {
+      const el = document.querySelector('#' + id);
+      return !!el && !!el.open === expected;
+    }, [id, expected]);
+  }
   for (const page of [frontend, backend]) page.on('pageerror', error => errors.push(error.message));
   async function register(page, name, role, address) {
     await page.goto(address);
-    await page.locator('#welcome-dialog').waitFor({ state: 'visible' });
+    await waitDialog(page, 'welcome-dialog', true);
     await page.keyboard.press('Escape');
-    assert.equal(await page.locator('#welcome-dialog').isVisible(), true);
-    assert.match(await page.locator('#welcome-content .ai-card').first().innerText(), /这个工具能帮你做什么/);
+    assert.equal(await dialogOpen(page, 'welcome-dialog'), true);
+    assert.match(await page.locator('#welcome-content .ai-card').first().innerText(), /这个软件能帮你做什么/);
     await page.locator('#welcome-content').evaluate(element => { element.scrollTop = element.scrollHeight; });
     await page.waitForTimeout(3200);
-    assert.equal(await page.locator('#welcome-dialog').isVisible(), true);
+    assert.equal(await dialogOpen(page, 'welcome-dialog'), true);
     await page.locator('#welcome-start').click();
-    await page.locator('#welcome-dialog').waitFor({ state: 'hidden' });
-    assert.equal(await page.evaluate(() => localStorage.getItem('collab-tutorial-version')), '2');
+    await waitDialog(page, 'welcome-dialog', false);
+    assert.equal(await page.evaluate(() => localStorage.getItem('collab-tutorial-version')), '3');
     await page.locator('[data-view="tutorial"]').click();
     await page.locator('#tutorial-panel').waitFor({ state: 'visible' });
     await page.locator('[data-view="ai"]').click();
@@ -54,7 +61,7 @@ try {
     assert.equal(await page.locator('#local-config').isVisible(), true);
     assert.equal(await page.locator('#install-codex').isVisible(), false);
     assert.equal(await page.locator('#chatgpt-form').isVisible(), false);
-    await page.locator('.cloud-settings summary').click();
+    await page.locator('#ai-panel .cloud-settings summary').click();
     assert.equal(await page.locator('#chatgpt-form').isVisible(), true);
     await page.locator('#tab-codex').click();
     assert.equal(await page.locator('#chatgpt-form').isVisible(), false);
@@ -62,13 +69,13 @@ try {
     await page.locator('#agent-connect-form').locator('..').locator('summary').click();
     await page.getByLabel('协作站地址', { exact: true }).fill(url);
     await page.locator('#agent-connect-form button').click();
-    await page.getByRole('button', { name: '关闭个人身份', exact: true }).click();
-    await page.locator('#identity-dialog').waitFor({ state: 'hidden' });
+    await page.keyboard.press('Escape');
+    await waitDialog(page, 'identity-dialog', false);
     await page.locator('#agent-profile').click();
     await page.getByLabel('名字', { exact: true }).fill(name);
-    await page.getByLabel('职位', { exact: true }).selectOption(role);
+    await page.locator('#identity-form select[name="role"]').selectOption(role);
     await page.getByRole('button', { name: '保存', exact: true }).click();
-    await page.locator('#identity-dialog').waitFor({ state: 'hidden' });
+    await waitDialog(page, 'identity-dialog', false);
     assert.equal(await page.locator('#notifications, #agent-notifications').count(), 0);
     assert.match(await page.locator('#ai-bound-identity').innerText(), new RegExp(name));
     await page.evaluate(() => { window.collabDesktop = { copyText: async text => { window.copiedSetup = text; } }; });
@@ -86,7 +93,7 @@ try {
   await register(backend, '后端小张', '后端开发', agents[1].url);
   await frontend.locator('#members').getByText('后端小张', { exact: true }).waitFor();
   await frontend.locator('#compose').click();
-  await frontend.getByLabel('发送给').selectOption({ label: '后端小张 · 后端开发' });
+  await frontend.locator('#compose-form select[name="recipientId"]').selectOption({ label: '后端小张 · 后端开发' });
   await frontend.getByLabel('标题', { exact: true }).fill('会员列表支持手机号筛选');
   await frontend.getByLabel('需求内容').fill('接口：GET /member/list\n新增参数：phone，选填，支持模糊搜索。\n返回结果增加 levelName，方便前端展示会员等级。');
   await frontend.locator('#compose-files').setInputFiles([
@@ -94,8 +101,8 @@ try {
     { name: '页面截图.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64') }
   ]);
   await frontend.locator('#compose-attachments .staged-file').nth(1).waitFor();
-  await frontend.getByRole('button', { name: '发送需求 ↗', exact: true }).click();
-  await frontend.locator('#compose-dialog').waitFor({ state: 'hidden' });
+  await frontend.getByRole('button', { name: '发送需求', exact: true }).click();
+  await waitDialog(frontend, 'compose-dialog', false);
   await backend.locator('.task-card', { hasText: '会员列表支持手机号筛选' }).click();
   await backend.locator('#task-status').selectOption('working');
   await backend.getByLabel('回复内容').fill('可以，phone 按模糊搜索处理，会员等级字段使用 levelName。');
@@ -109,8 +116,8 @@ try {
   await frontend.locator('.reply').nth(1).waitFor();
   await frontend.locator('[data-preview]').evaluate(image => image.decode());
   await frontend.locator('[data-file][data-image="true"]').click();
-  await frontend.locator('#image-dialog').waitFor({ state: 'visible' });
-  await frontend.locator('#image-dialog [data-close]').click();
+  await waitDialog(frontend, 'image-dialog', true);
+  await frontend.keyboard.press('Escape');
   const downloadEvent = frontend.waitForEvent('download');
   await frontend.locator('[data-file][data-image="false"]').click();
   const download = await downloadEvent;

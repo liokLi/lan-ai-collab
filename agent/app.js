@@ -49,7 +49,7 @@ export function createAgent({ dataDir, codexFile, downloadDir = path.join(os.hom
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'no-referrer');
-    res.setHeader('Content-Security-Policy', "default-src 'self'; img-src 'self' blob: data:; style-src 'self'; script-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'");
+    res.setHeader('Content-Security-Policy', "default-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self' data:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'");
     if (req.path === '/') res.setHeader('Set-Cookie', 'collab-local-session=' + browserSession + '; HttpOnly; SameSite=Strict; Path=/');
     next();
   });
@@ -282,9 +282,17 @@ export function createAgent({ dataDir, codexFile, downloadDir = path.join(os.hom
         for (const task of tasks) {
           const key = state.data.hub.instanceId + ':' + task.id;
           if (task.revision <= (state.data.revisions[key] || 0)) continue;
+          const meta = state.data.taskMeta[key] || { status: null, replies: 0 };
+          let kind = 'new';
+          if (meta.status !== null && meta.status !== task.status) kind = 'status';
+          else if (task.replies.length > meta.replies) kind = 'reply';
           state.data.revisions[key] = task.revision;
+          state.data.taskMeta[key] = { status: task.status, replies: task.replies.length };
           changed = true;
-          if (task.unread) onNotification({ id: task.id, title: task.title });
+          if (task.unread) {
+            const actor = task.recipientId === state.profile?.id ? '发给你的需求' : '你发起的需求';
+            onNotification({ id: task.id, title: task.title, kind, actor });
+          }
         }
         if (changed) state.save();
       }

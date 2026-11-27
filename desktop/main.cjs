@@ -32,7 +32,7 @@ else {
     await new Promise((resolve, reject) => { agent.server.once('listening', resolve); agent.server.once('error', reject); });
     mainWindow = new BrowserWindow({
       title: '局域网 AI 协作站', width: 1280, height: 900, minWidth: 850, minHeight: 620,
-      icon: path.join(__dirname, 'icon.png'), backgroundColor: '#f6f7fb', show: false,
+      icon: path.join(__dirname, 'icon.png'), backgroundColor: '#f3f7f8', show: false,
       webPreferences: { preload: path.join(__dirname, 'preload.cjs'), nodeIntegration: false, contextIsolation: true, sandbox: true }
     });
     mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
@@ -48,8 +48,8 @@ else {
     });
     ipcMain.handle('collab:notify', async (event, payload) => {
       if (event.sender !== mainWindow.webContents || event.senderFrame !== mainWindow.webContents.mainFrame) return;
-      if (!payload || typeof payload.title !== 'string' || typeof payload.body !== 'string') return;
-      notifier.show({ title: payload.title });
+      if (!payload || typeof payload.title !== 'string') return;
+      notifier.show({ title: payload.title, kind: payload.kind, actor: payload.actor });
     });
     const image = nativeImage.createFromPath(path.join(__dirname, 'icon.png'));
     tray = new Tray(image.resize({ width: 20, height: 20 }));

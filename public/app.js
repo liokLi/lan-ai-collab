@@ -3,18 +3,35 @@ const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '
 const statuses = { pending: '待处理', working: '处理中', done: '已完成' };
 const state = {
   token: localStorage.getItem('collab-token'), me: null, users: [], tasks: [],
-  view: 'ai', selected: null, rendered: '', composeAttachments: [], drafts: new Map(),
+  view: 'ai', selected: null, rendered: '', listKey: '', composeAttachments: [], drafts: new Map(),
   images: new Map(), knownRevisions: new Map(), loaded: false, uploads: 0
 };
 const pendingActions = new Set();
 let refreshPromise;
 let stopped = false;
-let toastTimer;
+function openDialog(id) {
+  const element = typeof id === 'string' ? $(id) : id;
+  if (element.tagName.toLowerCase() === 'wa-dialog') element.open = true;
+  else element.showModal();
+}
+function closeDialog(id) {
+  const element = typeof id === 'string' ? $(id) : id;
+  if (element.tagName.toLowerCase() === 'wa-dialog') element.open = false;
+  else element.close();
+}
 function toast(message) {
-  $('#toast').textContent = message;
-  $('#toast').classList.add('visible');
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => $('#toast').classList.remove('visible'), 3500);
+  const item = document.createElement('div');
+  item.className = 'toast-item';
+  const text = document.createElement('span');
+  text.textContent = message;
+  const close = document.createElement('button');
+  close.type = 'button';
+  close.setAttribute('aria-label', '关闭提示');
+  close.textContent = '×';
+  item.append(text, close);
+  $('#toast').appendChild(item);
+  const timer = setTimeout(() => { item.classList.add('leaving'); setTimeout(() => item.remove(), 200); }, 3500);
+  close.onclick = () => { clearTimeout(timer); item.remove(); };
 }
 async function api(route, options = {}) {
   const headers = { ...options.headers };
@@ -90,10 +107,17 @@ function renderList() {
   $('#inbox-count').textContent = state.tasks.filter(task => task.recipientId === state.me.id && task.unread).length;
   $('#sent-count').textContent = state.tasks.filter(task => task.senderId === state.me.id && task.unread).length;
   $('#list-count').textContent = tasks.length + ' 条需求';
-  $('#task-list').innerHTML = tasks.length ? tasks.map(task => {
+  const key = [state.view, query, filter, state.selected, ...tasks.map(task => task.id + ':' + task.revision + ':' + task.status + ':' + (task.unread ? 1 : 0))].join('|');
+  if (state.listKey === key) return;
+  state.listKey = key;
+  const list = $('#task-list');
+  const scrollTop = list.scrollTop;
+  list.innerHTML = tasks.length ? tasks.map(task => {
     const person = user(task.senderId === state.me.id ? task.recipientId : task.senderId);
-    return '<button class="task-card ' + (task.id === state.selected ? 'selected' : '') + '" data-task="' + task.id + '"><div class="card-top">' + (task.unread ? '<span class="unread-dot"></span>' : '') + '<h3>' + escapeHtml(task.title) + '</h3><span class="badge ' + task.status + '">' + statuses[task.status] + '</span></div><p>' + escapeHtml(task.content || '查看图片和附件') + '</p><div class="card-bottom">' + avatar(person) + '<span>' + escapeHtml(person.name) + '</span><time>' + date(task.updatedAt) + '</time></div></button>';
+    const variant = { pending: 'warning', working: 'primary', done: 'success' }[task.status];
+    return '<button class="task-card ' + (task.id === state.selected ? 'selected' : '') + '" data-task="' + task.id + '"><div class="card-top">' + (task.unread ? '<span class="unread-dot"></span>' : '') + '<h3>' + escapeHtml(task.title) + '</h3><wa-tag class="badge ' + task.status + '" size="small" variant="' + variant + '">' + statuses[task.status] + '</wa-tag></div><p>' + escapeHtml(task.content || '查看图片和附件') + '</p><div class="card-bottom">' + avatar(person) + '<span>' + escapeHtml(person.name) + '</span><time>' + date(task.updatedAt) + '</time></div></button>';
   }).join('') : '<div class="empty"><span class="empty-icon">▣</span><h2>' + (query || filter ? '没有匹配的需求' : '这里还没有需求') + '</h2><p>' + (state.users.length < 2 ? '邀请同事连接这个协作站，开始第一次协作。' : '发起一条需求，让沟通有处可寻。') + '</p><button class="secondary" id="empty-action">' + (state.users.length < 2 ? '邀请同事' : '发起需求') + '</button></div>';
+  list.scrollTop = scrollTop;
 }
 function renderDetail(force = false) {
   const task = state.tasks.find(item => item.id === state.selected);
@@ -108,7 +132,7 @@ function renderDetail(force = false) {
   const sender = user(task.senderId);
   const recipient = user(task.recipientId);
   const currentDraft = draft(task.id);
-  $('#detail').innerHTML = '<div class="detail-header"><div class="detail-eyebrow"><span>需求 / ' + task.id.slice(0, 8).toUpperCase() + '</span><span class="badge ' + task.status + '">' + statuses[task.status] + '</span></div><h2>' + escapeHtml(task.title) + '</h2><div class="detail-meta">' + avatar(sender) + '<span>' + escapeHtml(sender.name) + ' → ' + escapeHtml(recipient.name) + '</span><select class="status-select" id="task-status" aria-label="需求状态">' + Object.entries(statuses).map(([value, label]) => '<option value="' + value + '" ' + (task.status === value ? 'selected' : '') + '>' + label + '</option>').join('') + '</select></div></div><div class="detail-body"><p class="message-text">' + escapeHtml(task.content) + '</p>' + attachmentsHtml(task.attachments) + '<div class="section-divider">沟通记录 · ' + task.replies.length + '</div>' + task.replies.map(reply => '<div class="reply ' + (reply.authorId === state.me.id ? 'mine' : '') + '">' + avatar(user(reply.authorId)) + '<div class="reply-main"><div class="reply-head"><strong>' + escapeHtml(user(reply.authorId).name) + '</strong><time>' + date(reply.createdAt) + '</time></div>' + (reply.content ? '<p class="message-text">' + escapeHtml(reply.content) + '</p>' : '') + attachmentsHtml(reply.attachments) + '</div></div>').join('') + (task.replies.length ? '' : '<p class="muted small">确认做法、补充信息、交付结果，都可以在这里回复。</p>') + '</div><form class="reply-form" id="reply-form"><textarea id="reply-content" maxlength="20000" rows="3" placeholder="回复你的想法，或附上完成结果…" aria-label="回复内容">' + escapeHtml(currentDraft.content) + '</textarea><div id="reply-attachments" class="staged-files"></div><div class="reply-actions"><label class="file-button">＋ 图片 / 附件<input type="file" id="reply-files" multiple></label><button class="primary" type="submit">发送回复 ↗</button></div></form>';
+  $('#detail').innerHTML = '<div class="detail-header"><div class="detail-eyebrow"><span>需求 / ' + task.id.slice(0, 8).toUpperCase() + '</span><wa-tag class="badge ' + task.status + '" size="small" variant="' + ({ pending: 'warning', working: 'primary', done: 'success' })[task.status] + '">' + statuses[task.status] + '</wa-tag></div><h2>' + escapeHtml(task.title) + '</h2><div class="detail-meta">' + avatar(sender) + '<span>' + escapeHtml(sender.name) + ' → ' + escapeHtml(recipient.name) + '</span><select class="status-select" id="task-status" aria-label="需求状态">' + Object.entries(statuses).map(([value, label]) => '<option value="' + value + '" ' + (task.status === value ? 'selected' : '') + '>' + label + '</option>').join('') + '</select></div></div><div class="detail-body"><p class="message-text">' + escapeHtml(task.content) + '</p>' + attachmentsHtml(task.attachments) + '<div class="section-divider">沟通记录 · ' + task.replies.length + '</div>' + task.replies.map(reply => '<div class="reply ' + (reply.authorId === state.me.id ? 'mine' : '') + '">' + avatar(user(reply.authorId)) + '<div class="reply-main"><div class="reply-head"><strong>' + escapeHtml(user(reply.authorId).name) + '</strong><time>' + date(reply.createdAt) + '</time></div>' + (reply.content ? '<p class="message-text">' + escapeHtml(reply.content) + '</p>' : '') + attachmentsHtml(reply.attachments) + '</div></div>').join('') + (task.replies.length ? '' : '<p class="muted small">确认做法、补充信息、交付结果，都可以在这里回复。</p>') + '</div><form class="reply-form" id="reply-form"><textarea id="reply-content" maxlength="20000" rows="3" placeholder="回复你的想法，或附上完成结果…" aria-label="回复内容">' + escapeHtml(currentDraft.content) + '</textarea><div id="reply-attachments" class="staged-files"></div><div class="reply-actions"><label class="file-button">＋ 图片 / 附件<input type="file" id="reply-files" multiple></label><button class="primary" type="submit">发送回复 ↗</button></div></form>';
   renderStaged('reply');
   hydrateImages();
 }
@@ -136,7 +160,7 @@ async function refresh() {
     state.tasks = tasks;
     for (const task of tasks) {
       if (!window.COLLAB_LOCAL && state.loaded && task.unread && task.revision > (state.knownRevisions.get(task.id) || 0) && window.collabDesktop && localStorage.getItem('collab-notifications') === 'yes') {
-        window.collabDesktop.notify('协作站 · ' + user(task.updatedBy).name, task.title);
+        window.collabDesktop.notify({ title: '协作站 · ' + user(task.updatedBy).name, body: task.title, kind: 'new' });
       } else if (!window.COLLAB_LOCAL && state.loaded && task.unread && task.revision > (state.knownRevisions.get(task.id) || 0) && 'Notification' in window && Notification.permission === 'granted') {
         const notification = new Notification('协作站 · ' + user(task.updatedBy).name, { body: task.title, tag: task.id });
         notification.onclick = () => { window.focus(); selectTask(task.id); };
@@ -150,7 +174,7 @@ async function refresh() {
     if (state.view === 'ai' && window.COLLAB_LOCAL) await window.AgentUI.ready();
     await markRead(tasks.find(task => task.id === state.selected));
     $('#network-status').classList.remove('error');
-    $('#network-status').innerHTML = '<i></i>局域网已连接';
+    $('#network-status').innerHTML = '<i></i>已连接';
   })().finally(() => { refreshPromise = null; });
   return refreshPromise;
 }
@@ -172,7 +196,7 @@ function showIdentity() {
   form.elements.role.value = state.me?.role || '';
   $('#identity-cancel').hidden = false;
   $('#identity-title').textContent = state.token ? '个人身份' : '先认识一下你';
-  if (!$('#identity-dialog').open) $('#identity-dialog').showModal();
+  if (!$('#identity-dialog').open) openDialog('#identity-dialog');
 }
 function compose(recipientId) {
   if (!state.me) return showIdentity();
@@ -180,7 +204,7 @@ function compose(recipientId) {
   select.innerHTML = '<option value="">选择一位同事</option>' + state.users.filter(item => item.id !== state.me.id).map(item => '<option value="' + item.id + '">' + escapeHtml(item.name + ' · ' + item.role) + '</option>').join('');
   if (recipientId) select.value = recipientId;
   renderStaged('compose');
-  $('#compose-dialog').showModal();
+  openDialog('#compose-dialog');
 }
 async function uploadFiles(files, kind) {
   const target = kind === 'compose' ? state.composeAttachments : draft().attachments;
@@ -213,7 +237,7 @@ async function openConnection() {
   if (window.COLLAB_LOCAL) { $('#navigation [data-view="ai"]').click(); return; }
   $('#mcp-config').hidden = true;
   $('#mcp-config').textContent = '';
-  $('#connection-dialog').showModal();
+  openDialog('#connection-dialog');
   try {
     const info = await api('/info');
     $('#server-addresses').textContent = [location.origin, ...info.addresses].filter((item, index, array) => array.indexOf(item) === index).join('\n');
@@ -221,7 +245,7 @@ async function openConnection() {
 }
 $('#compose').onclick = () => compose();
 $('#profile').onclick = showIdentity;
-$('#identity-cancel').onclick = () => $('#identity-dialog').close();
+$('#identity-cancel').onclick = () => closeDialog('#identity-dialog');
 $('#connection').onclick = openConnection;
 $('#navigation').onclick = event => {
   const button = event.target.closest('[data-view]');
@@ -233,9 +257,13 @@ $('#navigation').onclick = event => {
   $('#ai-panel').hidden = state.view !== 'ai';
   $('#tutorial-panel').hidden = state.view !== 'tutorial';
   $('.content-panel').hidden = ['ai', 'tutorial'].includes(state.view);
-  $('#page-subtitle').textContent = state.view === 'ai' ? '直接在 AI 客户端里发需求、查回复，协作站在后台送达。' : state.view === 'tutorial' ? '从加入团队到让 AI 收发需求，按步骤完成即可。' : '让每一个想法，都有回应。';
+  $('#page-subtitle').textContent = state.view === 'ai' ? '选好客户端接入一次，以后在 AI 里说句话就能发送、查看和回复。' : state.view === 'tutorial' ? '从连团队到让 AI 收发，几步完成；不用 AI 也能用。' : '在这里查看需求、回复和附件。';
   $('#status-filter').value = '';
   document.querySelectorAll('[data-view]').forEach(item => item.classList.toggle('active', item === button));
+  const main = $('.main');
+  main.classList.remove('view-enter');
+  void main.offsetWidth;
+  main.classList.add('view-enter');
   if (state.me) { renderList(); renderDetail(); }
 };
 $('#search').oninput = () => { if (state.me) renderList(); };
@@ -251,7 +279,7 @@ $('#members').onclick = event => {
 };
 document.addEventListener('click', async event => {
   const close = event.target.closest('[data-close]');
-  if (close) document.getElementById(close.dataset.close).close();
+  if (close) closeDialog(document.getElementById(close.dataset.close));
   const remove = event.target.closest('[data-remove]');
   if (remove) {
     const files = remove.dataset.kind === 'compose' ? state.composeAttachments : draft().attachments;
@@ -269,7 +297,7 @@ document.addEventListener('click', async event => {
       const url = await fileBlob(file);
       if (isImage(file)) {
         $('#preview-image').src = url;
-        $('#image-dialog').showModal();
+        openDialog('#image-dialog');
       } else {
         const link = document.createElement('a'); link.href = url; link.download = file.name; link.click();
       }
@@ -287,7 +315,7 @@ $('#identity-form').onsubmit = event => {
       state.token = result.token; state.me = result.user;
       localStorage.setItem('collab-token', result.token);
     }
-    $('#identity-dialog').close();
+    closeDialog('#identity-dialog');
     await refresh();
   });
 };
@@ -296,10 +324,14 @@ $('#compose-form').onsubmit = event => {
   if (state.uploads) return;
   withButton(event.submitter, async () => {
     const form = event.target;
-    const task = await api('/tasks', { method: 'POST', body: { recipientId: form.elements.recipientId.value, title: form.elements.title.value, content: form.elements.content.value, attachmentIds: state.composeAttachments.map(file => file.id) } });
-    state.composeAttachments = []; form.reset(); $('#compose-dialog').close();
-    $('#navigation [data-view="sent"]').click();
-    await refresh(); selectTask(task.id);
+    try {
+      const task = await api('/tasks', { method: 'POST', body: { recipientId: form.elements.recipientId.value, title: form.elements.title.value, content: form.elements.content.value, attachmentIds: state.composeAttachments.map(file => file.id) } });
+      toast('需求已发送');
+      $('#navigation [data-view="sent"]').click();
+      await refresh(); selectTask(task.id);
+    } finally {
+      state.composeAttachments = []; form.reset(); closeDialog('#compose-dialog');
+    }
   });
 };
 $('#detail').addEventListener('input', event => { if (event.target.id === 'reply-content') draft().content = event.target.value; });
@@ -307,9 +339,18 @@ $('#detail').addEventListener('change', event => {
   if (event.target.id === 'reply-files') { uploadFiles(event.target.files, 'reply'); event.target.value = ''; }
   if (event.target.id === 'task-status') {
     const id = state.selected;
+    const next = event.target.value;
+    const task = state.tasks.find(item => item.id === id);
+    const previous = task?.status;
+    if (task) { task.status = next; renderList(); }
     withButton(event.target, async () => {
-      await api('/tasks/' + id, { method: 'PATCH', body: { status: event.target.value } });
-      await refresh();
+      try {
+        await api('/tasks/' + id, { method: 'PATCH', body: { status: next } });
+        await refresh();
+      } catch (error) {
+        if (task) { task.status = previous; state.listKey = ''; renderList(); renderDetail(true); }
+        throw error;
+      }
     });
   }
 });
@@ -332,13 +373,13 @@ document.addEventListener('paste', event => {
   if (kind && files.length) { event.preventDefault(); uploadFiles(files, kind); }
 });
 $('#discover').onclick = event => withButton(event.target, async () => {
-  if (window.COLLAB_LOCAL) { $('#connection-dialog').close(); $('#navigation [data-view="ai"]').click(); return; }
+  if (window.COLLAB_LOCAL) { closeDialog('#connection-dialog'); $('#navigation [data-view="ai"]').click(); return; }
   const services = await api('/discover');
   $('#discovered').innerHTML = services.length ? services.map(service => '<a class="discovered-service" href="' + escapeHtml(service.url) + '">' + escapeHtml(service.name) + ' · ' + escapeHtml(service.url) + '</a>').join('') : '暂未发现其他协作站，可以手动输入地址连接。';
 });
 $('#connect-form').onsubmit = async event => {
   event.preventDefault();
-  if (window.COLLAB_LOCAL) { $('#connection-dialog').close(); $('#navigation [data-view="ai"]').click(); return; }
+  if (window.COLLAB_LOCAL) { closeDialog('#connection-dialog'); $('#navigation [data-view="ai"]').click(); return; }
   try {
     const url = new URL(event.target.elements.address.value);
     if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) throw new Error();
